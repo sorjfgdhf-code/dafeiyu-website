@@ -62,113 +62,176 @@ video{width:100%;border-radius:14px;margin-top:16px;display:none;background:#000
   <p class="note">原理与桌面工具相同：ffmpeg -r 帧率 -c:v copy -movflags +faststart，只换容器不转码，所以速度极快、画质无损。裸流本身没有时间戳，帧率填错会导致播放速度不对，监控录像一般是 25fps。</p>
 </div>
 <script>
-// Raw H.264 (Annex B) -> MP4 remux, no transcoding. Equivalent to:
-// ffmpeg -y -r <fps> -i in.h264 -c:v copy -f mp4 -movflags +faststart out.mp4
+// Raw H.264 (Annex B) -> MP4 remux, no transcoding.
+// Timing comes from each frame's POC (picture order count), so dropped
+// frames keep their real duration instead of compressing the timeline.
 function h264ToMp4(buf, fps) {
   const d = new Uint8Array(buf);
-  // split NAL units
-  const nals = []; let i = 0;
   const starts = [];
-  for (let p = 0; p + 3 < d.length; p++) {
-    if (d[p] === 0 && d[p+1] === 0 && d[p+2] === 1) starts.push([p, 3]);
-    else if (p + 4 <= d.length && d[p] === 0 && d[p+1] === 0 && d[p+2] === 0 && d[p+3] === 1) starts.push([p, 4]);
+  for (let p = 0; p + 3 <= d.length; p++) {
+    if (d[p] || d[p + 1]) continue;
+    if (d[p + 2] === 1) starts.push([p, 3]);
+    else if (p + 4 <= d.length && !d[p + 2] && d[p + 3] === 1) starts.push([p, 4]);
   }
   if (!starts.length) throw new Error('不是有效的 H.264 裸流（找不到起始码）');
+  const nals = [];
   for (let k = 0; k < starts.length; k++) {
     const s = starts[k][0] + starts[k][1];
-    const e = k + 1 < starts.length ? starts[k+1][0] : d.length;
-    let end = e; while (end > s && d[end-1] === 0) end--; // trailing zeros
-    if (end > s) nals.push(d.subarray(s, end));
+    let e = k + 1 < starts.length ? starts[k + 1][0] : d.length;
+    while (e > s && !d[e - 1]) e--;
+    if (e > s) nals.push(d.subarray(s, e));
   }
-  let sps = null, pps = null;
-  const samples = []; let cur = null;
-  const firstMb = nal => { // Exp-Golomb first field after header byte
-    let byte = 1, bit = 0, zeros = 0;
-    const getBit = () => { const b = (nal[byte] >> (7 - bit)) & 1; if (++bit === 8) { bit = 0; byte++; } return b; };
-    while (getBit() === 0) zeros++;
-    let v = 1; for (let j = 0; j < zeros; j++) v = v * 2 + getBit();
-    return v - 1;
+  const rbsp = nal => { const o = []; for (let p = 1; p < nal.length; p++) {
+    if (p >= 2 && nal[p] === 3 && !nal[p - 1] && !nal[p - 2]) continue; o.push(nal[p]); } return o; };
+  const reader = bytes => { let bp = 0; const bit = () => (bytes[bp >> 3] >> (7 - (bp++ & 7))) & 1;
+    const bits = n => { let v = 0; while (n--) v = v * 2 + bit(); return v; };
+    const ue = () => { let z = 0; while (!bit()) z++; return (1 << z) - 1 + bits(z); };
+    const se = () => { const v = ue(); return v % 2 ? (v + 1) / 2 : -v / 2; };
+    return { bit, bits, ue, se }; };
+  let sps = null, pps = null, S = null, P = null;
+  const parseSps = nal => {
+    const r = reader(rbsp(nal)), o = {};
+    o.profile = r.bits(8); r.bits(8); r.bits(8); r.ue();
+    o.chroma = 1; o.separateColour = 0;
+    if ([100,110,122,244,44,83,86,118,128,138,139,134,135].includes(o.profile)) {
+      o.chroma = r.ue(); if (o.chroma === 3) o.separateColour = r.bit();
+      r.ue(); r.ue(); r.bit();
+      if (r.bit()) { const n = o.chroma !== 3 ? 8 : 12;
+        for (let j = 0; j < n; j++) if (r.bit()) { let last = 8, next = 8;
+          for (let m = 0, size = j < 6 ? 16 : 64; m < size; m++) {
+            if (next) next = (last + r.se() + 256) % 256; last = next || last; } } }
+    }
+    o.log2MaxFrameNum = r.ue() + 4;
+    o.pocType = r.ue();
+    if (o.pocType === 0) o.log2MaxPocLsb = r.ue() + 4;
+    else if (o.pocType === 1) { o.deltaAlwaysZero = r.bit(); o.offsetNonRef = r.se();
+      o.offsetTopBottom = r.se(); o.cycle = [];
+      for (let j = 0, n = r.ue(); j < n; j++) o.cycle.push(r.se()); }
+    r.ue(); r.bit();
+    const wMbs = r.ue() + 1, hMap = r.ue() + 1;
+    o.frameMbsOnly = r.bit(); if (!o.frameMbsOnly) r.bit();
+    r.bit();
+    let cL = 0, cR = 0, cT = 0, cB = 0;
+    if (r.bit()) { cL = r.ue(); cR = r.ue(); cT = r.ue(); cB = r.ue(); }
+    o.fps = null;
+    if (r.bit()) { // VUI
+      if (r.bit()) { if (r.bits(8) === 255) { r.bits(16); r.bits(16); } }
+      if (r.bit()) r.bit();
+      if (r.bit()) { r.bits(3); r.bit(); if (r.bit()) { r.bits(8); r.bits(8); r.bits(8); } }
+      if (r.bit()) { r.ue(); r.ue(); }
+      if (r.bit()) { const num = r.bits(32), scale = r.bits(32); r.bit();
+        if (num > 0) o.fps = scale / (2 * num); }
+    }
+    const subW = o.chroma === 1 || o.chroma === 2 ? 2 : 1, subH = o.chroma === 1 ? 2 : 1;
+    o.width = wMbs * 16 - (cL + cR) * subW;
+    o.height = (2 - o.frameMbsOnly) * hMap * 16 - (cT + cB) * (o.frameMbsOnly ? subH : 2 * subH);
+    return o;
   };
+  const parsePps = nal => {
+    const r = reader(rbsp(nal)), o = {};
+    r.ue(); r.ue(); r.bit();
+    o.bottomFieldPoc = r.bit();
+    if (r.ue() > 0) throw new Error('不支持 slice group');
+    r.ue(); r.ue(); r.bit(); r.bits(2); r.se(); r.se(); r.se();
+    o.deblockControl = r.bit(); r.bit(); o.redundantPicCnt = r.bit();
+    return o;
+  };
+  // POC state
+  let prevPocMsb = 0, prevPocLsb = 0, prevFrameNum = 0, frameNumOffset = 0;
+  const slicePoc = nal => {
+    const r = reader(rbsp(nal)), type = nal[0] & 31, refIdc = (nal[0] >> 5) & 3;
+    const firstMb = r.ue(); r.ue(); r.ue();
+    if (S.separateColour) r.bits(2);
+    const frameNum = r.bits(S.log2MaxFrameNum);
+    let field = 0, bottom = 0;
+    if (!S.frameMbsOnly) { field = r.bit(); if (field) bottom = r.bit(); }
+    if (type === 5) r.ue();
+    let poc = null;
+    if (S.pocType === 0) {
+      const lsb = r.bits(S.log2MaxPocLsb), max = 1 << S.log2MaxPocLsb;
+      let msb = prevPocMsb;
+      if (lsb < prevPocLsb && prevPocLsb - lsb >= max / 2) msb += max;
+      else if (lsb > prevPocLsb && lsb - prevPocLsb > max / 2) msb -= max;
+      poc = msb + lsb;
+      if (P.bottomFieldPoc && !field) poc = Math.min(poc, poc + r.se());
+      if (refIdc) { prevPocMsb = msb; prevPocLsb = lsb; }
+    } else if (S.pocType === 1) {
+      let d0 = 0, d1 = 0;
+      if (!S.deltaAlwaysZero) { d0 = r.se(); if (P.bottomFieldPoc && !field) d1 = r.se(); }
+      if (frameNum < prevFrameNum) frameNumOffset += 1 << S.log2MaxFrameNum;
+      const absFrameNum = frameNumOffset + frameNum;
+      let expected = 0;
+      if (S.cycle.length) { const per = S.cycle.reduce((a, b) => a + b, 0);
+        const cnt = Math.floor((absFrameNum - 1) / S.cycle.length);
+        expected = cnt * per + S.cycle.slice(0, (absFrameNum - 1) % S.cycle.length + 1).reduce((a, b) => a + b, 0); }
+      if (!refIdc) expected += S.offsetNonRef;
+      poc = expected + d0;
+      if (field) poc += bottom ? S.offsetTopBottom + d1 : 0;
+      else if (P.bottomFieldPoc) poc = Math.min(poc, poc + S.offsetTopBottom + d1);
+      prevFrameNum = frameNum;
+    } else { // pocType 2
+      if (frameNum < prevFrameNum) frameNumOffset += 1 << S.log2MaxFrameNum;
+      const absFrameNum = frameNumOffset + frameNum;
+      poc = type === 5 ? 0 : 2 * absFrameNum - (refIdc ? 0 : 1);
+      prevFrameNum = frameNum;
+    }
+    return { firstMb, poc };
+  };
+  const samples = []; let cur = null;
   for (const nal of nals) {
     const type = nal[0] & 31;
-    if (type === 7) { sps = nal; continue; }
-    if (type === 8) { pps = nal; continue; }
-    if (type === 9) { if (cur) { samples.push(cur); cur = null; } continue; } // AUD
-    if (type === 1 || type === 5) {
-      if (!cur || firstMb(nal) === 0) { if (cur) samples.push(cur); cur = { nals: [], key: type === 5 }; }
-      cur.nals.push(nal); if (type === 5) cur.key = true;
-    }
-    // SEI etc. dropped, like ffmpeg copy into mp4
+    if (type === 7) { sps = nal; S = parseSps(nal); continue; }
+    if (type === 8) { pps = nal; P = parsePps(nal); continue; }
+    if (type === 9) { if (cur) { samples.push(cur); cur = null; } continue; }
+    if (type !== 1 && type !== 5) continue;
+    const { firstMb, poc } = slicePoc(nal);
+    if (!cur || firstMb === 0) { if (cur) samples.push(cur); cur = { nals: [], key: type === 5, poc }; }
+    cur.nals.push(nal); if (type === 5) cur.key = true;
   }
   if (cur) samples.push(cur);
   if (!sps || !pps) throw new Error('缺少 SPS/PPS，无法封装');
   if (!samples.length) throw new Error('没有找到视频帧');
-  // parse SPS for width/height
-  const rbsp = []; for (let p = 1; p < sps.length; p++) { if (p >= 2 && sps[p] === 3 && sps[p-1] === 0 && sps[p-2] === 0) continue; rbsp.push(sps[p]); }
-  let bp = 0; const bit = () => (rbsp[bp >> 3] >> (7 - (bp++ & 7))) & 1;
-  const bits = n => { let v = 0; while (n--) v = v * 2 + bit(); return v; };
-  const ue = () => { let z = 0; while (!bit()) z++; return (1 << z) - 1 + bits(z); };
-  const se = () => { const v = ue(); return v % 2 ? (v + 1) / 2 : -v / 2; };
-  const profile = bits(8); bits(8); bits(8); ue();
-  let chroma = 1;
-  if ([100,110,122,244,44,83,86,118,128,138,139,134,135].includes(profile)) {
-    chroma = ue(); if (chroma === 3) bit();
-    ue(); ue(); bit();
-    if (bit()) { const n = chroma !== 3 ? 8 : 12; for (let j = 0; j < n; j++) if (bit()) { let last = 8, next = 8; const size = j < 6 ? 16 : 64; for (let m = 0; m < size; m++) { if (next) { const dv = se(); next = (last + dv + 256) % 256; } last = next || last; } } }
-  }
-  ue(); const pocType = ue();
-  if (pocType === 0) ue(); else if (pocType === 1) { bit(); se(); se(); const n = ue(); for (let j = 0; j < n; j++) se(); }
-  ue(); bit();
-  const wMbs = ue() + 1, hMap = ue() + 1, frameMbsOnly = bit();
-  if (!frameMbsOnly) bit();
-  bit();
-  let cropL = 0, cropR = 0, cropT = 0, cropB = 0;
-  if (bit()) { cropL = ue(); cropR = ue(); cropT = ue(); cropB = ue(); }
-  let detectedFps = null;
-  if (bit()) { // vui_parameters_present
-    if (bit()) { const idc = bits(8); if (idc === 255) { bits(16); bits(16); } }
-    if (bit()) bit();
-    if (bit()) { bits(3); bit(); if (bit()) { bits(8); bits(8); bits(8); } }
-    if (bit()) { ue(); ue(); }
-    if (bit()) { const numUnits = bits(32), timeScale = bits(32); bit();
-      if (numUnits > 0) detectedFps = timeScale / (2 * numUnits); }
-  }
-  const subW = chroma === 1 || chroma === 2 ? 2 : 1, subH = chroma === 1 ? 2 : 1;
-  const width = wMbs * 16 - (cropL + cropR) * subW;
-  const height = (2 - frameMbsOnly) * hMap * 16 - (cropT + cropB) * (frameMbsOnly ? subH : 2 * subH);
-  // build boxes
+  const detectedFps = S.fps;
+  if (!fps) fps = detectedFps || 25;
+  // Presentation time from POC (2 units = 1 frame), decode time = decode order.
+  // ctts carries the difference, so B-frame reorder and dropped frames
+  // (POC gaps) keep real timing: playback speed never changes.
+  const basePoc = Math.min(...samples.map(s => s.poc));
+  const cts = samples.map(s => (s.poc - basePoc) * 50);
+  const offsets = cts.map((c, i) => c - i * 100);
+  const shift = Math.max(0, -Math.min(...offsets));
   const u32 = v => [(v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255];
   const u16 = v => [(v >> 8) & 255, v & 255];
   const str = s => [...s].map(c => c.charCodeAt(0));
-  const box = (type, ...parts) => {
-    let len = 8; for (const p of parts) len += p.length;
+  const box = (type, ...parts) => { let len = 8; for (const p of parts) len += p.length;
     const out = new Uint8Array(len); out.set(u32(len), 0); out.set(str(type), 4);
-    let o = 8; for (const p of parts) { out.set(p, o); o += p.length; }
-    return out;
-  };
-  const full = (type, ver, flags, ...parts) => box(type, new Uint8Array([ver, flags >> 16, flags >> 8, flags]), ...parts);
-  const sampleData = samples.map(s => {
-    let len = 0; for (const n of s.nals) len += 4 + n.length;
+    let o = 8; for (const p of parts) { out.set(p, o); o += p.length; } return out; };
+  const full = (type, ver, flags, ...parts) =>
+    box(type, new Uint8Array([ver, flags >> 16, flags >> 8, flags]), ...parts);
+  const sampleData = samples.map(s => { let len = 0; for (const n of s.nals) len += 4 + n.length;
     const out = new Uint8Array(len); let o = 0;
-    for (const n of s.nals) { out.set(u32(n.length), o); o += 4; out.set(n, o); o += n.length; }
-    return out;
-  });
+    for (const n of s.nals) { out.set(u32(n.length), o); o += 4; out.set(n, o); o += n.length; } return out; });
   const mdatSize = 8 + sampleData.reduce((a, s) => a + s.length, 0);
-  const timescale = fps * 100, delta = 100, duration = samples.length * delta;
+  const timescale = Math.round(fps * 100);
+  const duration = Math.max(...cts) + 100;
   const avcC = box('avcC', new Uint8Array([1, sps[1], sps[2], sps[3], 0xff, 0xe1, ...u16(sps.length)]), sps,
                    new Uint8Array([1, ...u16(pps.length)]), pps);
   const stsd = full('stsd', 0, 0, new Uint8Array(u32(1)),
     box('avc1', new Uint8Array([...u32(0), ...u16(0), ...u16(1), ...u32(0), ...u32(0), ...u32(0), ...u32(0),
-      ...u16(width), ...u16(height), ...u32(0x480000), ...u32(0x480000), ...u32(0), ...u16(1),
-      0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0, ...u16(0x18), ...u16(0xffff)]), avcC));
-  const stts = full('stts', 0, 0, new Uint8Array([...u32(1), ...u32(samples.length), ...u32(delta)]));
-  const keys = samples.map((s, idx) => s.key ? idx + 1 : 0).filter(Boolean);
+      ...u16(S.width), ...u16(S.height), ...u32(0x480000), ...u32(0x480000), ...u32(0), ...u16(1),
+      ...new Array(32).fill(0), ...u16(0x18), ...u16(0xffff)]), avcC));
+  const stts = full('stts', 0, 0, new Uint8Array([...u32(1), ...u32(samples.length), ...u32(100)]));
+  const oruns = [];
+  for (const off of offsets) { const v = off + shift, last = oruns[oruns.length - 1];
+    if (last && last[1] === v) last[0]++; else oruns.push([1, v]); }
+  const ctts = full('ctts', 0, 0, new Uint8Array([...u32(oruns.length), ...oruns.flatMap(([c, d]) => [...u32(c), ...u32(d)])]));
+  const keys = samples.map((s, i) => s.key ? i + 1 : 0).filter(Boolean);
   const stss = full('stss', 0, 0, new Uint8Array([...u32(keys.length), ...keys.flatMap(u32)]));
   const stsz = full('stsz', 0, 0, new Uint8Array([...u32(0), ...u32(samples.length), ...sampleData.flatMap(s => u32(s.length))]));
   const stsc = full('stsc', 0, 0, new Uint8Array([...u32(1), ...u32(1), ...u32(samples.length), ...u32(1)]));
   const buildMoov = mdatStart => {
     const stco = full('stco', 0, 0, new Uint8Array([...u32(1), ...u32(mdatStart + 8)]));
-    const stbl = box('stbl', stsd, stts, stss, stsc, stsz, stco);
+    const stbl = box('stbl', stsd, stts, ctts, stss, stsc, stsz, stco);
     const minf = box('minf', full('vmhd', 0, 1, new Uint8Array([...u16(0), ...u16(0), ...u16(0), ...u16(0)])),
       box('dinf', full('dref', 0, 0, new Uint8Array(u32(1)), full('url ', 0, 1))), stbl);
     const mdia = box('mdia',
@@ -178,29 +241,28 @@ function h264ToMp4(buf, fps) {
     const tkhd = full('tkhd', 0, 3, new Uint8Array([...u32(0), ...u32(0), ...u32(1), ...u32(0), ...u32(duration),
       ...u32(0), ...u32(0), ...u16(0), ...u16(0), ...u16(0), ...u16(0),
       ...u32(0x10000),0,0,0,0, ...u32(0), ...u32(0x10000),0,0,0,0, ...u32(0), ...u32(0), ...u32(0x40000000),
-      ...u32(width << 16), ...u32(height << 16)]));
+      ...u32(S.width << 16), ...u32(S.height << 16)]));
     const mvhd = full('mvhd', 0, 0, new Uint8Array([...u32(0), ...u32(0), ...u32(timescale), ...u32(duration),
       ...u32(0x10000), ...u16(0x100), ...u16(0), ...u32(0), ...u32(0),
       ...u32(0x10000),0,0,0,0, ...u32(0), ...u32(0x10000),0,0,0,0, ...u32(0), ...u32(0), ...u32(0x40000000),
       ...u32(0), ...u32(0), ...u32(0), ...u32(0), ...u32(0), ...u32(0), ...u32(2)]));
-    return box('moov', mvhd, box('trak', tkhd, mdia));
+    const edts = box('edts', full('elst', 0, 0, new Uint8Array([...u32(1), ...u32(duration), ...u32(shift), ...u16(1), ...u16(0)])));
+    return box('moov', mvhd, box('trak', tkhd, edts, mdia));
   };
   const ftyp = box('ftyp', new Uint8Array([...str('isom'), ...u32(512), ...str('isom'), ...str('iso2'), ...str('avc1'), ...str('mp41')]));
-  let moov = buildMoov(0);
-  moov = buildMoov(ftyp.length + moov.length); // faststart: moov before mdat
+  let moov = buildMoov(0); moov = buildMoov(ftyp.length + moov.length);
   const out = new Uint8Array(ftyp.length + moov.length + mdatSize);
   out.set(ftyp, 0); out.set(moov, ftyp.length);
   let o = ftyp.length + moov.length;
   out.set(u32(mdatSize), o); out.set(str('mdat'), o + 4); o += 8;
   for (const s of sampleData) { out.set(s, o); o += s.length; }
-  return { data: out, width, height, frames: samples.length, detectedFps };
+  return { data: out, width: S.width, height: S.height, frames: samples.length,
+           detectedFps, seconds: duration / timescale };
 }
-if (typeof module !== 'undefined') module.exports = { h264ToMp4 };
-
 function detectFps(buf) {
-  try { return h264ToMp4(buf.slice(0, 1 << 21), 25).detectedFps; } catch (e) { return null; }
+  try { return h264ToMp4(buf.slice(0, 1 << 21), 0).detectedFps; } catch (e) { return null; }
 }
-if (typeof module !== 'undefined') module.exports.detectFps = detectFps;
+if (typeof module !== 'undefined') module.exports = { h264ToMp4, detectFps };
 
 const drop=document.getElementById('drop'),input=document.getElementById('file'),
 go=document.getElementById('go'),status=document.getElementById('status'),
