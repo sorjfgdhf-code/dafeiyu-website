@@ -54,8 +54,7 @@ const drop=document.getElementById('drop'),input=document.getElementById('file')
 go=document.getElementById('go'),status=document.getElementById('status');
 let files=[],ffmpeg=null;
 function pick(list){files=[...list];go.disabled=!files.length;
-  status.textContent=files.map(f=>f.name).join('
-');}
+  status.textContent=files.map(f=>f.name).join(String.fromCharCode(10));}
 document.getElementById('pick').onclick=()=>input.click();
 drop.onclick=()=>input.click();
 input.addEventListener('change',()=>pick(input.files));
@@ -88,8 +87,7 @@ go.onclick=async()=>{
         if(!/iPhone|iPad|iPod/.test(navigator.userAgent))a.click();
         lines.push(name+' 完成');
       }catch(err){lines.push(f.name+' 失败：'+err.message);}
-      status.textContent=lines.join('
-');
+      status.textContent=lines.join(String.fromCharCode(10));
     }
   }catch(err){status.textContent='引擎加载失败：'+err.message;}
   go.disabled=false;
