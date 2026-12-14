@@ -2,61 +2,36 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<meta name="color-scheme" content="light dark" />
-<link rel="icon" type="image/png" sizes="64x64" href="apple-touch-icon.png" />
-<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
-<title>H264转MP4 · 大肥鱼</title>
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=ZCOOL+KuaiLe&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="icon" type="image/png" href="apple-touch-icon.png" />
+<title>H264 → MP4</title>
 <style>
-:root{--bg:#e9f5ff;--surface:#fff;--ink:#173a5e;--ink-soft:#4a6b8a;--line:#cfe6f7;--blue:#2f7fc4;--sky:#7cc4f2;--pink:#ff8fb3;--shadow:0 10px 30px rgba(23,58,94,.12);color-scheme:light dark}
-@media(prefers-color-scheme:dark){:root{--bg:#0a1e38;--surface:#122c4e;--ink:#e8f4ff;--ink-soft:#a9c8e4;--line:#21456e;--shadow:0 10px 30px rgba(0,0,0,.35)}}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans SC",system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;line-height:1.65}
-.wrap{max-width:720px;margin:0 auto;padding:20px 16px 48px}
-.top{display:flex;align-items:center;gap:12px;margin-bottom:18px}
-.top img{width:44px;height:44px;border-radius:12px}
-.top a{color:var(--blue);text-decoration:none;font-weight:700}
-h1{font-family:"ZCOOL KuaiLe","Noto Sans SC",sans-serif;font-size:34px;margin:6px 0 4px}
-.sub{color:var(--ink-soft);margin:0 0 20px}
-.card{background:var(--surface);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow);padding:20px}
-.drop{border:2px dashed var(--sky);border-radius:16px;padding:36px 16px;text-align:center;cursor:pointer;transition:.15s}
-.drop:hover,.drop.over{background:rgba(124,196,242,.14);border-color:var(--blue)}
-.drop .big{font-size:19px;font-weight:900}
-.drop .small{color:var(--ink-soft);font-size:14px;margin-top:6px}
-.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:16px}
-label{font-weight:700}
-select{font:inherit;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink)}
-button{font:inherit;font-weight:900;cursor:pointer;border:0;border-radius:999px;padding:12px 26px;min-height:48px;background:var(--blue);color:#fff}
-button:disabled{opacity:.45;cursor:not-allowed}
-button.ghost{background:var(--pink)}
-#status{margin-top:16px;color:var(--ink-soft);white-space:pre-wrap;word-break:break-all}
-#status b{color:var(--ink)}
-video{width:100%;border-radius:14px;margin-top:16px;display:none;background:#000}
-.note{color:var(--ink-soft);font-size:14px;margin-top:18px}
+body{margin:0;background:#f0f0f0;font:13px Tahoma,"Microsoft YaHei",sans-serif;color:#000}
+.win{max-width:560px;margin:40px auto;background:#fff;border:1px solid #a0a0a0;box-shadow:2px 2px 8px rgba(0,0,0,.2)}
+.title{background:linear-gradient(#fdfdfd,#e8e8e8);border-bottom:1px solid #d0d0d0;padding:7px 10px;font-size:13px}
+.body{padding:14px}
+.drop{border:1px solid #a0a0a0;height:180px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:#666;cursor:pointer;text-align:center;padding:0 12px}
+.drop.over{background:#e5f1fb;border-color:#0078d7;color:#000}
+.row{margin-top:12px;display:flex;gap:8px;align-items:center}
+button{font:13px Tahoma,"Microsoft YaHei",sans-serif;padding:4px 18px;background:#f0f0f0;border:1px solid #a0a0a0;cursor:pointer}
+button:hover:not(:disabled){background:#e5f1fb;border-color:#0078d7}
+button:disabled{color:#a0a0a0;cursor:default}
+#status{margin-top:10px;white-space:pre-wrap;word-break:break-all;color:#333;min-height:18px}
+.back{display:block;max-width:560px;margin:10px auto 0;color:#666;text-decoration:none;font-size:12px}
+.back:hover{text-decoration:underline}
 </style>
 </head>
 <body>
-<div class="wrap">
-  <div class="top"><img src="apple-touch-icon.png" alt="大肥鱼" /><a href="index.html">← 回大肥鱼深海女仆咖啡馆</a></div>
-  <h1>H264转MP4</h1>
-  <p class="sub">把 .h264 / .264 裸流封装成 MP4，不重新编码、不损画质，转换在你浏览器本地完成，文件不上传。</p>
-  <div class="card">
-    <div class="drop" id="drop">
-      <div class="big">拖拽 .h264 文件到这里</div>
-      <div class="small">或点击选择文件（可多选，逐个转换）</div>
-    </div>
+<div class="win">
+  <div class="title">H264 → MP4</div>
+  <div class="body">
+    <div class="drop" id="drop"><div>把 .h264 文件拖到这里</div><div>或点击下方按钮选择</div></div>
     <input type="file" id="file" accept=".h264,.264" multiple hidden />
-    <div class="row">
-      <button id="go" disabled>开始转换</button>
-    </div>
+    <div class="row"><button id="pick">选择文件</button><button id="go" disabled>转换</button></div>
     <div id="status"></div>
-    <video id="preview" controls playsinline></video>
   </div>
-  <p class="note">和桌面工具一样拖进来就能转，不用选帧率：帧率从文件头自动识别，每帧的显示时刻按画面顺序号还原，转换前后速度一致。只换容器不转码，画质无损。</p>
 </div>
+<a class="back" href="index.html">← 大肥鱼工具箱</a>
 <script>
 // Raw H.264 (Annex B) -> MP4 remux, no transcoding.
 // Timing comes from each frame's POC (picture order count), so dropped
@@ -261,11 +236,31 @@ function detectFps(buf) {
 if (typeof module !== 'undefined') module.exports = { h264ToMp4, detectFps };
 
 const drop=document.getElementById('drop'),input=document.getElementById('file'),
-go=document.getElementById('go'),status=document.getElementById('status'),
-preview=document.getElementById('preview');
+go=document.getElementById('go'),status=document.getElementById('status');
 let files=[];
 function pick(list){files=[...list];go.disabled=!files.length;
-  status.innerHTML=files.length?files.map(f=>'<b>'+f.name+'</b>（'+(f.size/1048576).toFixed(1)+' MB）').join('<br>'):'';};
+  status.textContent=files.map(f=>f.name).join('\n');}
+document.getElementById('pick').onclick=()=>input.click();
+drop.onclick=()=>input.click();
+input.onchange=()=>pick(input.files);
+drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
+drop.ondragleave=()=>drop.classList.remove('over');
+drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');pick(e.dataTransfer.files)};
+go.onclick=async()=>{
+  go.disabled=true;const lines=[];
+  for(const f of files){
+    try{
+      const r=h264ToMp4(await f.arrayBuffer(),0);
+      const name=f.name.replace(/\.(h264|264)$/i,'')+'.mp4';
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(new Blob([r.data],{type:'video/mp4'}));
+      a.download=name;a.click();
+      lines.push(name+' 完成');
+    }catch(err){lines.push(f.name+' 失败：'+err.message);}
+    status.textContent=lines.join('\n');
+  }
+  go.disabled=false;
+};
 </script>
 </body>
 </html>
