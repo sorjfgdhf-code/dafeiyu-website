@@ -58,7 +58,9 @@ function pick(list){files=[...list];go.disabled=!files.length;
 ');}
 document.getElementById('pick').onclick=()=>input.click();
 drop.onclick=()=>input.click();
-input.onchange=()=>pick(input.files);
+input.addEventListener('change',()=>pick(input.files));
+input.addEventListener('input',()=>pick(input.files));
+setInterval(()=>{if(input.files.length&&input.files.length!==files.length)pick(input.files);},500);
 drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
 drop.ondragleave=()=>drop.classList.remove('over');
 drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');pick(e.dataTransfer.files)};
