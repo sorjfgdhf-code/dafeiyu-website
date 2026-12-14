@@ -42,21 +42,18 @@ h1{font-family:"ZCOOL KuaiLe","Noto Sans SC",sans-serif;font-size:34px;margin:0 
   <h1>H264转MP4</h1>
   <p class="sub">把 .h264 / .264 裸流封装成 MP4，转换在浏览器本地完成，文件不上传。</p>
   <div class="card">
-    <div class="drop" id="drop"><div class="big">拖拽 .h264 文件到这里</div><div class="small">或点击下方按钮选择（可多选）</div></div>
+    <label class="drop" id="drop" for="file"><div class="big">拖拽 .h264 文件到这里</div><div class="small">或点击下方按钮选择（可多选）</div></label>
     <input type="file" id="file" multiple style="position:absolute;opacity:0;width:1px;height:1px;overflow:hidden" />
-    <div class="row"><button class="btn btn-blue" id="pick">选择文件</button><button class="btn btn-pink" id="go" disabled>转换</button></div>
+    <div class="row"><label class="btn btn-blue" for="file" style="display:inline-block;text-align:center">选择文件</label><button class="btn btn-pink" id="go" disabled>转换</button></div>
     <div id="status"></div><div id="downloads"></div>
   </div>
 </div>
-<script src="https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.11.6/dist/ffmpeg.min.js"></script>
 <script>
 const drop=document.getElementById('drop'),input=document.getElementById('file'),
 go=document.getElementById('go'),status=document.getElementById('status');
 let files=[],ffmpeg=null;
 function pick(list){files=[...list];go.disabled=!files.length;
   status.textContent=files.map(f=>f.name).join(String.fromCharCode(10));}
-document.getElementById('pick').onclick=()=>input.click();
-drop.onclick=()=>input.click();
 input.addEventListener('change',()=>pick(input.files));
 input.addEventListener('input',()=>pick(input.files));
 setInterval(()=>{if(input.files.length&&input.files.length!==files.length)pick(input.files);},500);
@@ -69,6 +66,9 @@ go.onclick=async()=>{
   try{
     if(!ffmpeg){
       status.textContent='正在加载转换引擎（首次约 25MB）...';
+      await new Promise((res,rej)=>{const s=document.createElement('script');
+        s.src='https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.11.6/dist/ffmpeg.min.js';
+        s.onload=res;s.onerror=()=>rej(new Error('引擎脚本加载失败，请检查网络'));document.head.appendChild(s);});
       ffmpeg=FFmpeg.createFFmpeg({corePath:'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.11.0/dist/ffmpeg-core.js'});
       await ffmpeg.load();
     }
