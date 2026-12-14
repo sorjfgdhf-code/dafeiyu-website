@@ -43,7 +43,7 @@ h1{font-family:"ZCOOL KuaiLe","Noto Sans SC",sans-serif;font-size:34px;margin:0 
   <p class="sub">把 .h264 / .264 裸流封装成 MP4，转换在浏览器本地完成，文件不上传。</p>
   <div class="card">
     <div class="drop" id="drop"><div class="big">拖拽 .h264 文件到这里</div><div class="small">或点击下方按钮选择（可多选）</div></div>
-    <input type="file" id="file" multiple hidden />
+    <input type="file" id="file" multiple style="position:absolute;opacity:0;width:1px;height:1px;overflow:hidden" />
     <div class="row"><button class="btn btn-blue" id="pick">选择文件</button><button class="btn btn-pink" id="go" disabled>转换</button></div>
     <div id="status"></div><div id="downloads"></div>
   </div>
