@@ -7,16 +7,19 @@
 <title>H264 → MP4</title>
 <style>
 body{margin:0;background:#f0f0f0;font:13px Tahoma,"Microsoft YaHei",sans-serif;color:#000}
-.win{max-width:560px;margin:40px auto;background:#fff;border:1px solid #a0a0a0;box-shadow:2px 2px 8px rgba(0,0,0,.2)}
+.win{max-width:560px;margin:24px auto;width:calc(100% - 24px);background:#fff;border:1px solid #a0a0a0;box-shadow:2px 2px 8px rgba(0,0,0,.2)}
 .title{background:linear-gradient(#fdfdfd,#e8e8e8);border-bottom:1px solid #d0d0d0;padding:7px 10px;font-size:13px}
 .body{padding:14px}
-.drop{border:1px solid #a0a0a0;height:180px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:#666;cursor:pointer;text-align:center;padding:0 12px}
+.drop{border:1px solid #a0a0a0;min-height:160px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:#666;cursor:pointer;text-align:center;padding:0 12px}
 .drop.over{background:#e5f1fb;border-color:#0078d7;color:#000}
 .row{margin-top:12px;display:flex;gap:8px;align-items:center}
 button{font:13px Tahoma,"Microsoft YaHei",sans-serif;padding:4px 18px;background:#f0f0f0;border:1px solid #a0a0a0;cursor:pointer}
 button:hover:not(:disabled){background:#e5f1fb;border-color:#0078d7}
 button:disabled{color:#a0a0a0;cursor:default}
 #status{margin-top:10px;white-space:pre-wrap;word-break:break-all;color:#333;min-height:18px}
+.dl{display:inline-block;margin:8px 8px 0 0;padding:9px 26px;border-radius:999px;background:#2f7fc4;color:#fff;text-decoration:none;font:900 14px "Noto Sans SC","Microsoft YaHei",sans-serif;box-shadow:0 4px 0 #16365e}
+.dl:active{transform:translateY(3px);box-shadow:0 1px 0 #16365e}
+@media(max-width:480px){.win{margin:12px auto}.body{padding:10px}.drop{min-height:130px}button{padding:8px 20px}}
 .back{display:block;width:fit-content;margin:16px auto 0;padding:10px 34px;border-radius:999px;background:#2f7fc4;color:#fff;text-decoration:none;font:900 15px "Noto Sans SC","Microsoft YaHei",sans-serif;box-shadow:0 5px 0 #16365e;transition:transform .15s ease,box-shadow .15s ease}
 .back:active{transform:translateY(3px);box-shadow:0 2px 0 #16365e}
 </style>
@@ -26,9 +29,9 @@ button:disabled{color:#a0a0a0;cursor:default}
   <div class="title">H264 → MP4</div>
   <div class="body">
     <div class="drop" id="drop"><div>把 .h264 文件拖到这里</div><div>或点击下方按钮选择</div></div>
-    <input type="file" id="file" accept=".h264,.264" multiple hidden />
+    <input type="file" id="file" multiple hidden />
     <div class="row"><button id="pick">选择文件</button><button id="go" disabled>转换</button></div>
-    <div id="status"></div>
+    <div id="status"></div><div id="downloads"></div>
   </div>
 </div>
 <a class="back" href="index.html">返回</a>
@@ -247,14 +250,17 @@ drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
 drop.ondragleave=()=>drop.classList.remove('over');
 drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');pick(e.dataTransfer.files)};
 go.onclick=async()=>{
-  go.disabled=true;const lines=[];
+  go.disabled=true;const lines=[],dl=document.getElementById('downloads');
+  dl.innerHTML='';
   for(const f of files){
     try{
       const r=h264ToMp4(await f.arrayBuffer(),0);
       const name=f.name.replace(/\.(h264|264)$/i,'')+'.mp4';
       const a=document.createElement('a');
       a.href=URL.createObjectURL(new Blob([r.data],{type:'video/mp4'}));
-      a.download=name;a.click();
+      a.download=name;a.className='dl';a.textContent='下载 '+name;
+      dl.appendChild(a);
+      if(!/iPhone|iPad|iPod/.test(navigator.userAgent))a.click();
       lines.push(name+' 完成');
     }catch(err){lines.push(f.name+' 失败：'+err.message);}
     status.textContent=lines.join('\n');
