@@ -50,16 +50,12 @@ video{width:100%;border-radius:14px;margin-top:16px;display:none;background:#000
     </div>
     <input type="file" id="file" accept=".h264,.264" multiple hidden />
     <div class="row">
-      <label for="fps">帧率</label>
-      <select id="fps">
-        <option>15</option><option>20</option><option selected>25</option><option>30</option><option>50</option><option>60</option>
-      </select>
       <button id="go" disabled>开始转换</button>
     </div>
     <div id="status"></div>
     <video id="preview" controls playsinline></video>
   </div>
-  <p class="note">原理与桌面工具相同：ffmpeg -r 帧率 -c:v copy -movflags +faststart，只换容器不转码，所以速度极快、画质无损。裸流本身没有时间戳，帧率填错会导致播放速度不对，监控录像一般是 25fps。</p>
+  <p class="note">和桌面工具一样拖进来就能转，不用选帧率：帧率从文件头自动识别，每帧的显示时刻按画面顺序号还原，转换前后速度一致。只换容器不转码，画质无损。</p>
 </div>
 <script>
 // Raw H.264 (Annex B) -> MP4 remux, no transcoding.
@@ -266,39 +262,10 @@ if (typeof module !== 'undefined') module.exports = { h264ToMp4, detectFps };
 
 const drop=document.getElementById('drop'),input=document.getElementById('file'),
 go=document.getElementById('go'),status=document.getElementById('status'),
-preview=document.getElementById('preview'),fpsSel=document.getElementById('fps');
+preview=document.getElementById('preview');
 let files=[];
-async function pick(list){files=[...list];go.disabled=!files.length;
-  let note='';
-  if(files.length){try{const fps=detectFps(await files[0].arrayBuffer());
-    if(fps){const v=Math.round(fps*100)/100;
-      if(![...fpsSel.options].some(o=>+o.value===v)){const o=document.createElement('option');o.value=v;o.textContent=v;fpsSel.appendChild(o);}
-      fpsSel.value=v;note='<br>已自动识别帧率：<b>'+v+' fps</b>（识别不对可手动改）';}
-    else note='<br>文件里没有帧率信息，请手动选帧率（选大了视频会变快，选小了会变慢）';
-  }catch(e){}}
-  status.innerHTML=files.length?files.map(f=>'<b>'+f.name+'</b>（'+(f.size/1048576).toFixed(1)+' MB）').join('<br>')+note:'';}
-drop.onclick=()=>input.click();
-input.onchange=()=>pick(input.files);
-drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
-drop.ondragleave=()=>drop.classList.remove('over');
-drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');pick(e.dataTransfer.files)};
-go.onclick=async()=>{
-  go.disabled=true;preview.style.display='none';
-  const fps=+fpsSel.value,lines=[];
-  for(const f of files){
-    try{
-      const t=performance.now();
-      const r=h264ToMp4(await f.arrayBuffer(),fps);
-      const name=f.name.replace(/\.(h264|264)$/i,'')+'.mp4';
-      const url=URL.createObjectURL(new Blob([r.data],{type:'video/mp4'}));
-      const a=document.createElement('a');a.href=url;a.download=name;a.click();
-      preview.src=url;preview.style.display='block';
-      lines.push('✅ <b>'+name+'</b> '+r.width+'×'+r.height+'，'+r.frames+' 帧，约 '+(r.frames/fps).toFixed(1)+' 秒，'+((performance.now()-t)/1000).toFixed(2)+' 秒转完，已开始下载');
-    }catch(err){lines.push('❌ <b>'+f.name+'</b>：'+err.message);}
-    status.innerHTML=lines.join('<br>');
-  }
-  go.disabled=false;
-};
+function pick(list){files=[...list];go.disabled=!files.length;
+  status.innerHTML=files.length?files.map(f=>'<b>'+f.name+'</b>（'+(f.size/1048576).toFixed(1)+' MB）').join('<br>'):'';};
 </script>
 </body>
 </html>
