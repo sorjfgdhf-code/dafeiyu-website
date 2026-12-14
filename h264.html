@@ -124,6 +124,15 @@ function h264ToMp4(buf, fps) {
   bit();
   let cropL = 0, cropR = 0, cropT = 0, cropB = 0;
   if (bit()) { cropL = ue(); cropR = ue(); cropT = ue(); cropB = ue(); }
+  let detectedFps = null;
+  if (bit()) { // vui_parameters_present
+    if (bit()) { const idc = bits(8); if (idc === 255) { bits(16); bits(16); } }
+    if (bit()) bit();
+    if (bit()) { bits(3); bit(); if (bit()) { bits(8); bits(8); bits(8); } }
+    if (bit()) { ue(); ue(); }
+    if (bit()) { const numUnits = bits(32), timeScale = bits(32); bit();
+      if (numUnits > 0) detectedFps = timeScale / (2 * numUnits); }
+  }
   const subW = chroma === 1 || chroma === 2 ? 2 : 1, subH = chroma === 1 ? 2 : 1;
   const width = wMbs * 16 - (cropL + cropR) * subW;
   const height = (2 - frameMbsOnly) * hMap * 16 - (cropT + cropB) * (frameMbsOnly ? subH : 2 * subH);
@@ -184,16 +193,28 @@ function h264ToMp4(buf, fps) {
   let o = ftyp.length + moov.length;
   out.set(u32(mdatSize), o); out.set(str('mdat'), o + 4); o += 8;
   for (const s of sampleData) { out.set(s, o); o += s.length; }
-  return { data: out, width, height, frames: samples.length };
+  return { data: out, width, height, frames: samples.length, detectedFps };
 }
 if (typeof module !== 'undefined') module.exports = { h264ToMp4 };
+
+function detectFps(buf) {
+  try { return h264ToMp4(buf.slice(0, 1 << 21), 25).detectedFps; } catch (e) { return null; }
+}
+if (typeof module !== 'undefined') module.exports.detectFps = detectFps;
 
 const drop=document.getElementById('drop'),input=document.getElementById('file'),
 go=document.getElementById('go'),status=document.getElementById('status'),
 preview=document.getElementById('preview'),fpsSel=document.getElementById('fps');
 let files=[];
-function pick(list){files=[...list];go.disabled=!files.length;
-  status.innerHTML=files.length?files.map(f=>'<b>'+f.name+'</b>（'+(f.size/1048576).toFixed(1)+' MB）').join('<br>'):'';}
+async function pick(list){files=[...list];go.disabled=!files.length;
+  let note='';
+  if(files.length){try{const fps=detectFps(await files[0].arrayBuffer());
+    if(fps){const v=Math.round(fps*100)/100;
+      if(![...fpsSel.options].some(o=>+o.value===v)){const o=document.createElement('option');o.value=v;o.textContent=v;fpsSel.appendChild(o);}
+      fpsSel.value=v;note='<br>已自动识别帧率：<b>'+v+' fps</b>（识别不对可手动改）';}
+    else note='<br>文件里没有帧率信息，请手动选帧率（选大了视频会变快，选小了会变慢）';
+  }catch(e){}}
+  status.innerHTML=files.length?files.map(f=>'<b>'+f.name+'</b>（'+(f.size/1048576).toFixed(1)+' MB）').join('<br>')+note:'';}
 drop.onclick=()=>input.click();
 input.onchange=()=>pick(input.files);
 drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
