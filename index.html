@@ -78,6 +78,10 @@
         padding:6px 2px;white-space:nowrap;
       }
       .topnav a:hover,.topnav a:focus-visible{color:#fff}
+      .dish a.tool-btn{align-self:flex-start;margin-top:8px;border-radius:999px;text-decoration:none;
+        background:var(--pink);color:#fff;font-weight:900;padding:9px 22px;box-shadow:0 4px 0 #e0658d;
+        transition:transform .15s ease,box-shadow .15s ease}
+      .dish a.tool-btn:active{transform:translateY(3px);box-shadow:0 1px 0 #e0658d}
       @media (max-width:480px){
         .brand-logo{width:44px;height:44px}
         .brand-name{font-size:1.3rem}
@@ -271,6 +275,7 @@
             <a href="#views">三视图</a>
             <a href="#menu">菜单</a>
             <a href="#quote">语录</a>
+            <a href="#tools">工具箱</a>
           </nav>
         </div>
         <span class="badge">深海女仆咖啡馆 · 今日营业中</span>
@@ -368,6 +373,20 @@
         <div class="card quote-card">
           <p class="quote display" id="quoteText">「噢鲸鲸，今天也要开开心心地摸鱼！」</p>
           <button class="btn btn-blue" type="button" id="quoteBtn">再抽一句</button>
+        </div>
+      </section>
+
+      <section id="tools">
+        <div class="sec-head">
+          <span class="no">伍</span>
+          <div><h2 class="display">大肥鱼工具箱</h2><p>店长私藏小工具，慢慢攒</p></div>
+        </div>
+        <div class="menu-grid">
+          <div class="dish">
+            <div class="top"><h3>H264转MP4</h3><span class="price">免费</span></div>
+            <p>.h264 / .264 裸流一键封装成 MP4，不转码、不损画质，浏览器本地完成，文件不上传。</p>
+            <a class="tool-btn" href="h264.html">打开工具</a>
+          </div>
         </div>
       </section>
     </main>
